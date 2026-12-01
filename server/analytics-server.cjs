@@ -3,6 +3,7 @@ const http=require('node:http');
 const {DatabaseSync}=require('node:sqlite');
 const {createHash,timingSafeEqual}=require('node:crypto');
 const fs=require('node:fs');
+const {createCrm}=require('./crm.cjs');
 const path=require('node:path');
 const SOURCES=new Set(['youtube','instagram','tiktok','telegram','direct','other']);
 const EVENTS=new Set(['page_view','video_start','video_complete','lesson_start','lesson_complete','landing_open','telegram_click']);
@@ -22,11 +23,12 @@ function createService({dbPath,ownerToken,allowedOrigin,retentionDays=90,now=()=
   const ownerHash=hash(ownerToken);
   const db=new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS daily(date TEXT NOT NULL,source TEXT NOT NULL,page TEXT NOT NULL,event TEXT NOT NULL,count INTEGER NOT NULL CHECK(count>=0 AND count<=1000000000),PRIMARY KEY(date,source,page,event));');
+  const crm=createCrm(db,now);
   const increment=db.prepare('INSERT INTO daily(date,source,page,event,count) VALUES(?,?,?,?,1) ON CONFLICT(date,source,page,event) DO UPDATE SET count=count+1 WHERE count<1000000000');
   const prune=db.prepare('DELETE FROM daily WHERE date < ?');
   const report=db.prepare('SELECT date,source,page,event,count FROM daily ORDER BY date,source,page,event');
   const root=path.resolve(__dirname,'..');
-  const assets={'/owner.html':['owner.html','text/html; charset=utf-8'],'/owner-dashboard.js':['owner-dashboard.js','text/javascript; charset=utf-8']};
+  const assets={'/owner.html':['owner.html','text/html; charset=utf-8'],'/owner-dashboard.js':['owner-dashboard.js','text/javascript; charset=utf-8'],'/crm.html':['crm.html','text/html; charset=utf-8'],'/crm.js':['crm.js','text/javascript; charset=utf-8']};
   let minute=-1,total=0;const clients=new Map();
   function limit(req,kind,max,global=false){
     const t=Math.floor(now()/60000);
@@ -72,6 +74,12 @@ function createService({dbPath,ownerToken,allowedOrigin,retentionDays=90,now=()=
         let v;try{v=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return reply(res,400,{error:'invalid_json'});}
         if(!validEvent(v))return reply(res,400,{error:'invalid_event'});
         clean();increment.run(new Date(now()).toISOString().slice(0,10),v.source,v.page,v.event);return reply(res,204);
+      }
+      if(pathname==='/api/crm'||/^\/api\/crm\/[a-f0-9-]{36}$/.test(pathname)){
+        if(!limit(req,'crm',60)){res.setHeader('Retry-After','60');return reply(res,429,{error:'rate_limited'});}
+        const auth=req.headers.authorization||'';
+        if(!auth.startsWith('Bearer ')||!timingSafeEqual(hash(auth.slice(7)),ownerHash))return reply(res,401,{error:'unauthorized'});
+        return await crm.handle(req,res,reply);
       }
       if(pathname==='/api/report'){
         if(req.method!=='GET')return reply(res,405,{error:'method'});
