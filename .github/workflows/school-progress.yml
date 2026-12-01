@@ -1,0 +1,51 @@
+name: School progress regression
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  logic:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test tests/progress.test.cjs
+  browser:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install playwright==1.57.0
+      - run: python3 -m playwright install --with-deps ${{ matrix.browser }}
+      - run: python3 tests/test_progress.py
+        env:
+          BROWSER: ${{ matrix.browser }}
+
+  mobile:
+    name: mobile (${{ matrix.device }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            device: Pixel 7
+          - browser: webkit
+            device: iPhone 13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install playwright==1.57.0
+      - run: python3 -m playwright install --with-deps ${{ matrix.browser }}
+      - run: python3 tests/test_progress.py
+        env:
+          BROWSER: ${{ matrix.browser }}
+          DEVICE: ${{ matrix.device }}
