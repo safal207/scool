@@ -120,10 +120,11 @@ class ProgressTests(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv('DEVICE'), 'mobile device profile required')
     def test_mobile_layout_and_touch_labs(self):
-        self.assertTrue(self.page.evaluate('navigator.maxTouchPoints > 0'))
+        self.page.evaluate("window.__touchSeen = false; document.addEventListener('touchstart', () => { window.__touchSeen = true; }, {once: true})")
         self.assertEqual(self.page.evaluate('window.innerWidth'), self.page.viewport_size['width'])
         self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'))
         self.page.get_by_role('button', name='Начать урок').tap()
+        self.assertTrue(self.page.evaluate('window.__touchSeen'), 'Expected touchstart on mobile tap')
         self.page.locator('#msg').fill('Мобильный тест')
         self.page.locator('#run').tap()
         expect(self.page.locator('#out')).to_have_text('Мобильный тест')
