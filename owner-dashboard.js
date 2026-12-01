@@ -103,5 +103,22 @@
     const blob=new Blob([JSON.stringify({schema:1,rows:[]},null,2)],{type:'application/json'});
     const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='ai-path-funnel-template.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
+  // This form is shown only when the page is served by the analytics service.
+  if(location.pathname==='/owner.html' && !location.hostname.endsWith('.github.io')){
+    fetch('/health',{cache:'no-store',credentials:'omit'}).then(r=>r.ok?r.json():null).then(info=>{
+      if(info?.service!=='ai-path-analytics')return;
+      $('live-panel').hidden=false;
+    }).catch(()=>{});
+  }
+  $('live-form').addEventListener('submit',async ev=>{
+    ev.preventDefault();const token=$('owner-token').value;$('owner-token').value='';
+    const current=++revision;rows=null;render();status('Получение отчёта…');
+    try{
+      const response=await fetch('/api/report',{headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+      if(!response.ok)throw Error(response.status===401?'Неверный токен владельца.':'Не удалось получить отчёт.');
+      const parsed=parse(await response.json());if(current!==revision)return;
+      rows=parsed;resetFilter();status('Получен отчёт сервера: '+number.format(rows.length)+' строк.');render();
+    }catch(e){if(current!==revision)return;rows=null;status(e.message,true);render();}
+  });
   render();
 })();
