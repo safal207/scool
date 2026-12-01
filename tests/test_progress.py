@@ -34,13 +34,20 @@ class ProgressTests(unittest.TestCase):
         cls.thread.join()
 
     def setUp(self):
-        self.context = self.browser.new_context()
+        device = os.getenv('DEVICE')
+        options = dict(self.pw.devices[device]) if device else {}
+        options.pop('default_browser_type', None)
+        self.context = self.browser.new_context(**options)
         self.addCleanup(self.context.close)
         self.page = self.context.new_page()
         self.page.goto(self.url)
 
     def choose(self, index):
-        self.page.locator('#choices button').nth(index).click()
+        button = self.page.locator('#choices button').nth(index)
+        if os.getenv('DEVICE'):
+            button.tap()
+        else:
+            button.click()
 
     def assert_progress(self, count):
         expect(self.page.locator('#xp')).to_have_text(f'{count * 20} XP')
@@ -109,6 +116,45 @@ class ProgressTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.seed(value)
                 self.assert_progress(0)
+
+
+    @unittest.skipUnless(os.getenv('DEVICE'), 'mobile device profile required')
+    def test_mobile_layout_and_touch_labs(self):
+        self.assertTrue(self.page.evaluate('navigator.maxTouchPoints > 0'))
+        self.assertEqual(self.page.evaluate('window.innerWidth'), self.page.viewport_size['width'])
+        self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'))
+        self.page.get_by_role('button', name='Начать урок').tap()
+        self.page.locator('#msg').fill('Мобильный тест')
+        self.page.locator('#run').tap()
+        expect(self.page.locator('#out')).to_have_text('Мобильный тест')
+        self.page.locator('#add').tap()
+        expect(self.page.locator('#coins')).to_have_text('15')
+        self.page.locator('#buy').tap()
+        expect(self.page.locator('#coins')).to_have_text('5')
+        expect(self.page.locator('#buy')).to_be_disabled()
+        self.page.locator('#resetCoins').tap()
+        expect(self.page.locator('#coins')).to_have_text('10')
+        self.choose(0)
+        self.assert_progress(1)
+        self.page.reload()
+        self.assert_progress(1)
+        self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'))
+
+    @unittest.skipUnless(os.getenv('DEVICE'), 'mobile device profile required')
+    def test_mobile_media_resources_and_controls(self):
+        video = self.page.locator('video')
+        expect(video).to_be_visible()
+        self.assertTrue(video.evaluate('(v) => v.controls && v.playsInline'))
+        for attr in ('src', 'poster'):
+            url = video.evaluate('(v, attr) => new URL(v.getAttribute(attr), location.href).href', attr)
+            response = self.context.request.get(url)
+            self.assertTrue(response.ok, url)
+            self.assertGreater(len(response.body()), 0)
+        image = self.page.locator('img.cheat')
+        image.scroll_into_view_if_needed()
+        expect(image).to_be_visible()
+        self.page.wait_for_function("document.querySelector('img.cheat').naturalWidth > 0")
+        expect(self.page.get_by_role('link', name='Сохранить шпаргалку')).to_be_visible()
 
 
 if __name__ == '__main__':
