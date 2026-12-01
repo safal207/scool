@@ -88,5 +88,42 @@ class LandingTests(unittest.TestCase):
         for path in ('/owner.html','/crm.html','/analytics-config.js','/server/analytics-server.cjs'):
             self.assertEqual(self.context.request.get(self.base + path).status,404)
 
+
+    def test_share_metadata_and_image(self):
+        for path, url in (('/index.html','https://safal207.github.io/scool/'),('/free-lesson.html','https://safal207.github.io/scool/free-lesson.html')):
+            self.page.goto(self.base + path)
+            expect(self.page.locator('meta[property="og:url"]')).to_have_attribute('content',url)
+            expect(self.page.locator('meta[property="og:description"]')).to_have_attribute('content', __import__('re').compile('Запишись|запишись'))
+            expect(self.page.locator('meta[property="og:image"]')).to_have_attribute('content','https://safal207.github.io/scool/cover_youtube.jpg')
+            expect(self.page.locator('meta[name="twitter:card"]')).to_have_attribute('content','summary_large_image')
+            response=self.context.request.get(self.base+'/cover_youtube.jpg')
+            self.assertTrue(response.ok)
+            self.assertTrue(response.body().startswith(b'\xff\xd8'))
+            self.assertGreater(len(response.body()),1000)
+            expect(self.page.locator('#share-text')).to_have_value(__import__('re').compile('бесплатное'))
+            self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1'))
+
+    def test_share_native_payload(self):
+        self.page.add_init_script("Object.defineProperty(navigator,'share',{configurable:true,value:async d=>{window.shared=d}})")
+        self.page.reload()
+        self.page.locator('#share-native').tap()
+        expect(self.page.locator('#share-status')).to_contain_text('меню отправки')
+        data=self.page.evaluate('window.shared')
+        self.assertEqual(data['url'],'https://safal207.github.io/scool/free-lesson.html')
+        self.assertIn('бесплатное',data['text'])
+
+    def test_share_copy_fallback_and_telegram_link(self):
+        from urllib.parse import urlparse, parse_qs
+        self.page.add_init_script("Object.defineProperty(navigator,'share',{configurable:true,value:undefined});Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{window.copied=t}}})")
+        self.page.reload()
+        self.page.locator('#share-native').tap()
+        expect(self.page.locator('#share-status')).to_have_text('Приглашение скопировано.')
+        self.assertIn('https://safal207.github.io/scool/free-lesson.html',self.page.evaluate('window.copied'))
+        link=urlparse(self.page.locator('#share-telegram').get_attribute('href'))
+        self.assertEqual((link.scheme,link.netloc,link.path),('https','t.me','/share/url'))
+        params=parse_qs(link.query)
+        self.assertEqual(params['url'],['https://safal207.github.io/scool/free-lesson.html'])
+        self.assertIn('бесплатное',params['text'][0])
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
